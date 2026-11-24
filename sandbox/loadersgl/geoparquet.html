@@ -1,0 +1,38 @@
+<!doctype html>
+<html>
+    <head>
+        <title>OpenGlobus - GeoParquet with loaders.gl</title>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="stylesheet" href="../../css/og.css" type="text/css" />
+        <link rel="stylesheet" href="./style.css" type="text/css" />
+        <script src="./geoparquet.js" type="module"></script>
+    </head>
+    <body>
+        <div id="globus"></div>
+
+        <div class="panel">
+            <h4>GeoParquet</h4>
+            <p>
+                GeoParquet files read with the
+                <a href="https://loaders.gl/docs/modules/parquet/api-reference/parquet-loader" target="_blank"
+                    >ParquetArrowLoader</a
+                >
+                of loaders.gl (parquet-wasm) into an Arrow table. The WKB geometry column, named by the
+                <code>geo</code> metadata, is parsed with the <code>WKBLoader</code> of <code>@loaders.gl/wkt</code>.
+            </p>
+            <p>Hover a feature for its attributes, click to fly to it.</p>
+            <div id="layers"></div>
+            <div class="status" id="status"></div>
+            <div class="credits">
+                Data: <a href="https://www.naturalearthdata.com/" target="_blank">Natural Earth</a> via
+                <a href="https://github.com/geoarrow/geoarrow-data" target="_blank">geoarrow-data</a>, airports of the
+                loaders.gl test data. Other formats: <a href="./shapefile.html">Shapefile</a>,
+                <a href="./flatgeobuf.html">FlatGeobuf</a>, <a href="./vectortiles.html">vector tiles</a>,
+                <a href="./tiles3d.html">3D Tiles</a>, <a href="./copc.html">COPC</a>.
+            </div>
+        </div>
+
+        <div id="info"></div>
+    </body>
+</html>

@@ -1,0 +1,48 @@
+<!doctype html>
+<html>
+    <head>
+        <title>OpenGlobus - Vector tiles with loaders.gl</title>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="stylesheet" href="../../css/og.css" type="text/css" />
+        <link rel="stylesheet" href="./style.css" type="text/css" />
+        <script src="./vectortiles.js" type="module"></script>
+    </head>
+    <body>
+        <div id="globus"></div>
+
+        <div class="panel">
+            <h4>Vector tiles (MVT)</h4>
+            <p>
+                Mapbox Vector Tiles of OpenStreetMap parsed with the
+                <a href="https://loaders.gl/docs/modules/mvt/api-reference/mvt-loader" target="_blank">MVTLoader</a>
+                of loaders.gl and drawn by an openglobus <code>CanvasTiles</code> layer: for each Web Mercator tile of
+                the globe the vector tile of the same x/y/z is parsed to GeoJSON in tile coordinates and drawn on its
+                canvas. Above zoom 14 the parent tile is drawn scaled, so the lines stay sharp.
+            </p>
+            <p>Hover the map for the features under the mouse.</p>
+            <label class="layer"
+                ><input id="visible" type="checkbox" checked /> <span>OpenFreeMap vector tiles</span></label
+            >
+            <div class="control">
+                <label for="opacity">Opacity</label>
+                <input id="opacity" type="range" min="0" max="1" step="0.05" value="1" />
+                <span id="opacityValue">1</span>
+            </div>
+            <div class="buttons">
+                <button data-goto="2.3417,48.8566,30000">Paris</button>
+                <button data-goto="-74.006,40.7128,15000">New York</button>
+                <button data-goto="139.767,35.681,20000">Tokyo</button>
+                <button data-goto="10,47,2500000">Alps</button>
+            </div>
+            <div class="status" id="status"></div>
+            <div class="credits">
+                Data: <a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © OpenMapTiles © OpenStreetMap
+                contributors. Other formats: <a href="./copc.html">COPC</a>, <a href="./tiles3d.html">3D Tiles</a>,
+                <a href="./flatgeobuf.html">FlatGeobuf</a>.
+            </div>
+        </div>
+
+        <div id="info"></div>
+    </body>
+</html>

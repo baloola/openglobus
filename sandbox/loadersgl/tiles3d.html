@@ -1,0 +1,55 @@
+<!doctype html>
+<html>
+    <head>
+        <title>OpenGlobus - 3D Tiles with loaders.gl</title>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="stylesheet" href="../../css/og.css" type="text/css" />
+        <link rel="stylesheet" href="./style.css" type="text/css" />
+        <script src="./tiles3d.js" type="module"></script>
+    </head>
+    <body>
+        <div id="globus"></div>
+
+        <div class="panel">
+            <h4>3D Tiles</h4>
+            <p>
+                A 3D Tiles tileset loaded with the
+                <a href="https://loaders.gl/docs/modules/3d-tiles/api-reference/tiles-3d-loader" target="_blank"
+                    >Tiles3DLoader</a
+                >
+                of loaders.gl, which parses the tileset JSON, the external tilesets and the b3dm/glb contents (glTF 1.0
+                contents are converted to glTF 2.0). The tiles are refined while their geometric error is larger than
+                the given number of pixels on the screen.
+            </p>
+            <div class="control">
+                <label for="dataset">Tileset</label>
+                <select id="dataset">
+                    <option value="swiss">swisstopo buildings, Switzerland</option>
+                    <option value="dragon">Discrete LOD sample (Cesium)</option>
+                </select>
+            </div>
+            <div class="control">
+                <label for="colorMode">Color</label>
+                <select id="colorMode">
+                    <option value="uniform">Uniform</option>
+                    <option value="material">glTF material</option>
+                </select>
+            </div>
+            <div class="control">
+                <label for="sse">Error px</label>
+                <input id="sse" type="range" min="2" max="64" step="1" value="16" />
+                <span id="sseValue">16</span>
+            </div>
+            <button id="zoomTo">Zoom to the tileset</button>
+            <div class="status" id="status"></div>
+            <div class="credits">
+                Data: <span id="dataCredits"></span>. Terrain: Mapterhorn. Other formats:
+                <a href="./copc.html">COPC</a>, <a href="./vectortiles.html">vector tiles</a>,
+                <a href="./flatgeobuf.html">FlatGeobuf</a>.
+            </div>
+        </div>
+
+        <div id="info"></div>
+    </body>
+</html>

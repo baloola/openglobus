@@ -1,0 +1,55 @@
+<!doctype html>
+<html>
+    <head>
+        <title>OpenGlobus - COPC point cloud with loaders.gl</title>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="stylesheet" href="../../css/og.css" type="text/css" />
+        <link rel="stylesheet" href="./style.css" type="text/css" />
+        <script src="./copc.js" type="module"></script>
+    </head>
+    <body>
+        <div id="globus"></div>
+
+        <div class="panel">
+            <h4>COPC point cloud</h4>
+            <p>
+                A Cloud Optimized Point Cloud streamed with the
+                <a href="https://loaders.gl/docs/modules/copc" target="_blank">COPCSourceLoader</a> of loaders.gl: only
+                the octree nodes in view are fetched with HTTP range requests, decompressed and reprojected from the WKT
+                of the file. Nodes are refined while their point spacing is larger than the given number of pixels, up
+                to 3 million points.
+            </p>
+            <div class="control">
+                <label for="colorMode">Color</label>
+                <select id="colorMode">
+                    <option value="rgb">RGB</option>
+                    <option value="classification">Classification</option>
+                    <option value="elevation">Elevation</option>
+                    <option value="intensity">Intensity</option>
+                </select>
+            </div>
+            <div class="control">
+                <label for="pointSize">Point size</label>
+                <input id="pointSize" type="range" min="1" max="8" step="0.5" value="2.5" />
+                <span id="pointSizeValue">2.5</span>
+            </div>
+            <div class="control">
+                <label for="sse">Spacing px</label>
+                <input id="sse" type="range" min="0.5" max="8" step="0.5" value="2" />
+                <span id="sseValue">2</span>
+            </div>
+            <div id="legend" class="legend"></div>
+            <button id="zoomTo">Zoom to the point cloud</button>
+            <div class="status" id="status"></div>
+            <div class="credits">
+                Data: Autzen Stadium lidar,
+                <a href="https://github.com/PDAL/data" target="_blank">PDAL sample data</a>. Terrain: Mapterhorn. Other
+                formats: <a href="./tiles3d.html">3D Tiles</a>, <a href="./vectortiles.html">vector tiles</a>,
+                <a href="./flatgeobuf.html">FlatGeobuf</a>.
+            </div>
+        </div>
+
+        <div id="info"></div>
+    </body>
+</html>

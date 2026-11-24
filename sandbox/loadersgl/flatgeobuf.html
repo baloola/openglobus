@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+    <head>
+        <title>OpenGlobus - FlatGeobuf with loaders.gl</title>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="stylesheet" href="../../css/og.css" type="text/css" />
+        <link rel="stylesheet" href="./style.css" type="text/css" />
+        <script src="./flatgeobuf.js" type="module"></script>
+    </head>
+    <body>
+        <div id="globus"></div>
+
+        <div class="panel">
+            <h4>FlatGeobuf</h4>
+            <p>
+                FlatGeobuf files loaded with the
+                <a href="https://loaders.gl/docs/modules/flatgeobuf/api-reference/flatgeobuf-loader" target="_blank"
+                    >FlatGeobufLoader</a
+                >
+                of loaders.gl. The countries are loaded at once with <code>load()</code>, the 3,000+ US counties
+                (14&nbsp;MB) are streamed with <code>loadInBatches()</code> and drawn while the file downloads.
+            </p>
+            <p>Hover a feature for its attributes, click to fly to it.</p>
+            <div id="layers"></div>
+            <div class="status" id="status"></div>
+            <div class="credits">
+                Data: <a href="https://flatgeobuf.org/" target="_blank">flatgeobuf.org</a> test data. Other formats:
+                <a href="./shapefile.html">Shapefile</a>, <a href="./geoparquet.html">GeoParquet</a>,
+                <a href="./vectortiles.html">vector tiles</a>, <a href="./tiles3d.html">3D Tiles</a>,
+                <a href="./copc.html">COPC</a>.
+            </div>
+        </div>
+
+        <div id="info"></div>
+    </body>
+</html>

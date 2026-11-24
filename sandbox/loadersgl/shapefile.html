@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+    <head>
+        <title>OpenGlobus - Shapefile with loaders.gl</title>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="stylesheet" href="../../css/og.css" type="text/css" />
+        <link rel="stylesheet" href="./style.css" type="text/css" />
+        <script src="./shapefile.js" type="module"></script>
+    </head>
+    <body>
+        <div id="globus"></div>
+
+        <div class="panel">
+            <h4>Shapefile</h4>
+            <p>
+                Natural Earth shapefiles loaded with the
+                <a href="https://loaders.gl/docs/modules/shapefile/api-reference/shapefile-loader" target="_blank"
+                    >ShapefileLoader</a
+                >
+                of loaders.gl. The <code>.shx</code>, <code>.dbf</code>, <code>.prj</code> and <code>.cpg</code> files
+                next to the <code>.shp</code> are loaded by the loader.
+            </p>
+            <p>Hover a feature for its attributes, click to fly to it.</p>
+            <div id="layers"></div>
+            <div class="status" id="status"></div>
+            <div class="credits">
+                Data: <a href="https://www.naturalearthdata.com/" target="_blank">Natural Earth</a>. Other formats:
+                <a href="./geoparquet.html">GeoParquet</a>, <a href="./flatgeobuf.html">FlatGeobuf</a>,
+                <a href="./vectortiles.html">vector tiles</a>, <a href="./tiles3d.html">3D Tiles</a>,
+                <a href="./copc.html">COPC</a>.
+            </div>
+        </div>
+
+        <div id="info"></div>
+    </body>
+</html>
