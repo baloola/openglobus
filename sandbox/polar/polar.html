@@ -1,0 +1,480 @@
+<html>
+    <head>
+        <title>OpenGlobus - Polar caps, side by side</title>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="stylesheet" href="../../lib/og.css" type="text/css" />
+        <style>
+            body {
+                padding: 0;
+                margin: 0;
+            }
+            #globes {
+                position: absolute;
+                inset: 0;
+                display: flex;
+            }
+            .side {
+                position: relative;
+                flex: 1;
+                border-left: 2px solid #222;
+            }
+            .side .globe {
+                position: absolute;
+                width: 100%;
+                height: 100%;
+            }
+            .side .title {
+                position: absolute;
+                top: 10px;
+                left: 50%;
+                transform: translateX(-50%);
+                z-index: 10;
+                padding: 4px 10px;
+                font: bold 14px sans-serif;
+                color: #ffe14d;
+                background: rgba(0, 0, 0, 0.6);
+                border-radius: 4px;
+                pointer-events: none;
+            }
+            .side .info {
+                position: absolute;
+                right: 10px;
+                bottom: 30px;
+                z-index: 10;
+                padding: 4px 8px;
+                font: 12px monospace;
+                color: #fff;
+                background: rgba(0, 0, 0, 0.6);
+                border-radius: 4px;
+                pointer-events: none;
+            }
+            #panel {
+                position: absolute;
+                left: 50%;
+                transform: translateX(-50%);
+                bottom: 30px;
+                z-index: 10;
+                padding: 8px 10px;
+                font: 13px sans-serif;
+                color: #fff;
+                background: rgba(0, 0, 0, 0.6);
+                border-radius: 4px;
+            }
+            #panel button {
+                margin: 2px 0;
+            }
+        </style>
+    </head>
+
+    <body>
+        <div id="globes">
+            <div class="side">
+                <div id="globusMain" class="globe"></div>
+                <div class="title">EarthQuadTreeStrategy (main): EPSG:4326 caps</div>
+                <div class="info" id="infoMain"></div>
+            </div>
+            <div class="side">
+                <div id="globusPolar" class="globe"></div>
+                <div class="title">EarthPolarQuadTreeStrategy: EPSG:3413 / EPSG:3031 caps</div>
+                <div class="info" id="infoPolar"></div>
+            </div>
+        </div>
+        <div id="panel">
+            <label><input type="checkbox" id="link" checked /> link cameras</label>
+            <button id="north">North pole</button>
+            <button id="south">South pole</button>
+            <button id="away">60N</button>
+        </div>
+        <script type="module" id="og-sandbox-script">
+            import {
+                Bing,
+                CanvasTiles,
+                EarthPolarQuadTreeStrategy,
+                EarthQuadTreeStrategy,
+                EmptyTerrain,
+                Entity,
+                GeoTiffTerrain,
+                GlobusRgbTerrain,
+                MapterhornTerrain,
+                RgbTerrain,
+                Globe,
+                LonLat,
+                Vector,
+                control,
+                layer
+            } from "../../lib/og.es.js";
+
+            // Graticule drawn into every tile through the segment projection: Web Mercator in the band, polar
+            // stereographic on the caps. The 85.05 parallel, where the caps meet the band, is red.
+            const SEAM_LAT = 85.05112878;
+            const STEPS = [30, 15, 10, 5, 2, 1, 0.5, 0.25, 0.1, 0.05, 0.02, 0.01];
+            // One or two lines across a tile, so the labels have room
+            const niceStep = (span) => STEPS.find((s) => span / s >= 1) || STEPS[STEPS.length - 1];
+            const GROUPS = { 0: "mercator", 20: "north cap", 300: "south cap" };
+
+            // Text on a dark box, so it reads over any imagery
+            const label = (ctx, text, x, y, font, color) => {
+                ctx.font = font;
+                const m = ctx.measureText(text),
+                    h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+                ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
+                ctx.fillRect(x - m.width / 2 - 4, y - h / 2 - 4, m.width + 8, h + 8);
+                ctx.fillStyle = color;
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText(text, x, y);
+            };
+
+            // Layers can't be shared between globes, every globe gets its own, built the same way
+            function createLayers() {
+                const graticule = new CanvasTiles("Graticule", {
+                    isBaseLayer: false,
+                    zIndex: 20,
+                    drawTile: (material, applyCanvas) => {
+                        const seg = material.segment,
+                            size = 256,
+                            canvas = document.createElement("canvas");
+
+                        canvas.width = canvas.height = size;
+
+                        const ctx = canvas.getContext("2d"),
+                            e = seg.getExtent(),
+                            ell = seg.getExtentLonLat(),
+                            w = e.getWidth(),
+                            h = e.getHeight();
+
+                        const toPx = (lon, lat) => {
+                            const p = seg.projectNative(new LonLat(lon, lat));
+                            return [((p.lon - e.southWest.lon) / w) * size, ((e.northEast.lat - p.lat) / h) * size];
+                        };
+
+                        const polyline = (points) => {
+                            ctx.beginPath();
+                            points.forEach(([lon, lat], i) => {
+                                const [x, y] = toPx(lon, lat);
+                                i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+                            });
+                            ctx.stroke();
+                        };
+
+                        const lonMin = ell.southWest.lon,
+                            lonMax = ell.northEast.lon,
+                            latMin = Math.max(ell.southWest.lat, -89.999),
+                            latMax = Math.min(ell.northEast.lat, 89.999),
+                            latStep = niceStep(latMax - latMin),
+                            lonStep = Math.max(niceStep(lonMax - lonMin), seg.isPole && seg.tileZoom < 3 ? 30 : 0),
+                            N = 64;
+
+                        ctx.lineWidth = 1.5;
+                        ctx.strokeStyle = "rgba(255, 255, 255, 0.8)";
+                        const parallelLabels = [];
+
+                        // Parallels
+                        for (let lat = Math.ceil(latMin / latStep) * latStep; lat <= latMax; lat += latStep) {
+                            const pts = [];
+                            for (let i = 0; i <= N; i++) pts.push([lonMin + ((lonMax - lonMin) * i) / N, lat]);
+                            polyline(pts);
+                            parallelLabels.push([lat, toPx((lonMin + lonMax) * 0.5, lat)]);
+                        }
+
+                        // Meridians
+                        for (let lon = Math.ceil(lonMin / lonStep) * lonStep; lon <= lonMax; lon += lonStep) {
+                            const pts = [];
+                            for (let i = 0; i <= N; i++) pts.push([lon, latMin + ((latMax - latMin) * i) / N]);
+                            polyline(pts);
+                        }
+
+                        // The seam
+                        if (latMin <= SEAM_LAT && latMax >= SEAM_LAT - 1) {
+                            ctx.strokeStyle = "rgba(255, 40, 40, 0.9)";
+                            ctx.lineWidth = 2;
+                            for (const lat of [SEAM_LAT, -SEAM_LAT]) {
+                                const pts = [];
+                                for (let i = 0; i <= N; i++) pts.push([lonMin + ((lonMax - lonMin) * i) / N, lat]);
+                                polyline(pts);
+                            }
+                        }
+
+                        // Parallel labels, on top of the lines and inside the tile
+                        for (const [lat, [x, y]] of parallelLabels) {
+                            if (x > 20 && x < size - 20 && y > 12 && y < size - 12) {
+                                label(ctx, `${+lat.toFixed(3)}°`, x, y, "bold 14px sans-serif", "white");
+                            }
+                        }
+
+                        // Tile id in the middle
+                        label(
+                            ctx,
+                            GROUPS[seg.tileGroup] ?? `group ${seg.tileGroup}`,
+                            size / 2,
+                            size / 2 - 14,
+                            "bold 16px sans-serif",
+                            "#ffe14d"
+                        );
+                        label(
+                            ctx,
+                            `${seg.tileZoom} / ${seg.tileX} / ${seg.tileY}`,
+                            size / 2,
+                            size / 2 + 12,
+                            "bold 18px sans-serif",
+                            "#ffe14d"
+                        );
+
+                        applyCanvas(canvas);
+                    }
+                });
+
+                // Features on and across the caps: a polygon over the seam, a circle around the pole and labels
+                const ring = (lon0, lat0, lon1, lat1) => [
+                    [lon0, lat0],
+                    [lon1, lat0],
+                    [lon1, lat1],
+                    [lon0, lat1],
+                    [lon0, lat0]
+                ];
+                const parallel = (lat) => Array.from({ length: 73 }, (_, i) => [-180 + i * 5, lat]);
+
+                const features = new Vector("Polar features", {
+                    isBaseLayer: false,
+                    zIndex: 30,
+                    entities: [
+                        new Entity({
+                            geometry: {
+                                type: "POLYGON",
+                                coordinates: [ring(-20, 82, 40, 88)],
+                                style: { fillColor: "rgba(255, 64, 64, 0.45)", lineColor: [1, 0, 0, 1], lineWidth: 3 }
+                            }
+                        }),
+                        new Entity({
+                            geometry: {
+                                type: "POLYGON",
+                                coordinates: [ring(100, -88, 160, -83)],
+                                style: { fillColor: "rgba(0, 200, 255, 0.45)", lineColor: [0, 0.6, 1, 1], lineWidth: 3 }
+                            }
+                        }),
+                        new Entity({
+                            geometry: {
+                                type: "LINESTRING",
+                                coordinates: parallel(87.5),
+                                style: { lineColor: [1, 1, 0, 1], lineWidth: 3 }
+                            }
+                        }),
+                        ...[
+                            [0, 90, "North pole"],
+                            [-45, 86, "86N on the 3413 central meridian"],
+                            [135, 88, "88N 135E"],
+                            [0, -90, "South pole"],
+                            [-60, -86.5, "86.5S 60W"]
+                        ].map(
+                            ([lon, lat, text]) =>
+                                new Entity({
+                                    lonlat: [lon, lat, 2000],
+                                    label: {
+                                        text,
+                                        size: 14,
+                                        color: "white",
+                                        outlineColor: "rgba(0,0,0,0.7)",
+                                        outline: 1.5,
+                                        offset: [0, 12]
+                                    }
+                                })
+                        )
+                    ]
+                });
+
+                // A global DEM in EPSG:4326, sampled into the cap tiles; a tiled terrain leaves the caps flat
+                const geoTiffTerrain = new GeoTiffTerrain("GeoTIFF DEM", {
+                    src: "../geoTiffTerrain/tiny_global_dem_cog.tif"
+                });
+
+                const GIBS = "https://gibs.earthdata.nasa.gov/wms";
+
+                // The caps are requested in EPSG:3413 and EPSG:3031, the band in EPSG:3857
+                const blueMarble = new layer.WMS("Blue Marble (GIBS)", {
+                    isBaseLayer: true,
+                    visibility: false,
+                    url: `${GIBS}/epsg3857/best/wms.cgi`,
+                    layers: "BlueMarble_ShadedRelief_Bathymetry",
+                    version: "1.1.1",
+                    imageWidth: 256,
+                    imageHeight: 256,
+                    polar: {
+                        north: { url: `${GIBS}/epsg3413/best/wms.cgi`, layers: "BlueMarble_ShadedRelief_Bathymetry" },
+                        south: { url: `${GIBS}/epsg3031/best/wms.cgi`, layers: "BlueMarble_ShadedRelief_Bathymetry" }
+                    },
+                    extra: { format: "image/jpeg" },
+                    attribution: "NASA GIBS"
+                });
+
+                // Bing aerial, keyless tile endpoint, Web Mercator only: nothing above 85.05° on either globe
+                const bing = new Bing("Bing aerial");
+
+                // Blue Marble on the caps only, under the base layer: fills the caps Bing leaves empty. The main
+                // globe requests its lon/lat caps in EPSG:4326 from the 3857 endpoint, as WMS does there.
+                const capsOverlay = (name, south) =>
+                    new layer.WMS(name, {
+                        isBaseLayer: false,
+                        zIndex: 1,
+                        extent: south
+                            ? [
+                                  [-180, -90],
+                                  [180, -85.06]
+                              ]
+                            : [
+                                  [-180, 85.06],
+                                  [180, 90]
+                              ],
+                        url: `${GIBS}/epsg3857/best/wms.cgi`,
+                        layers: "BlueMarble_ShadedRelief_Bathymetry",
+                        version: "1.1.1",
+                        imageWidth: 256,
+                        imageHeight: 256,
+                        polar: {
+                            north: south ? false : { url: `${GIBS}/epsg3413/best/wms.cgi` },
+                            south: south ? { url: `${GIBS}/epsg3031/best/wms.cgi` } : false
+                        },
+                        extra: { format: "image/jpeg" },
+                        attribution: "NASA GIBS"
+                    });
+
+                // XYZ has no tiles in the cap grids, the caps show the default texture
+                const osm = new layer.XYZ("OpenStreetMap (empty caps)", {
+                    isBaseLayer: true,
+                    visibility: false,
+                    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+                    attribution: "OpenStreetMap contributors"
+                });
+
+                const coastlines = new layer.WMS("Coastlines (GIBS)", {
+                    isBaseLayer: false,
+                    url: `${GIBS}/epsg3857/best/wms.cgi`,
+                    layers: "Coastlines_15m",
+                    version: "1.1.1",
+                    polar: {
+                        north: { url: `${GIBS}/epsg3413/best/wms.cgi` },
+                        south: { url: `${GIBS}/epsg3031/best/wms.cgi` }
+                    },
+                    extra: { transparent: true, format: "image/png" },
+                    zIndex: 10
+                });
+
+                // Polar DEMs of the Polar Geospatial Center, 1 km mosaics in their own CRS. The heights are above the
+                // WGS84 ellipsoid, the geoid is off for them. No land is above 85.05°N, so ArcticDEM has nothing on
+                // the north cap, REMA has the whole Antarctic plateau on the south one.
+                const rema = new GeoTiffTerrain("REMA 1 km (Antarctica, EPSG:3031)", {
+                    src: "./data/rema_1km_3031.tif",
+                    geoidSrc: "",
+                    attribution: "REMA, Polar Geospatial Center"
+                });
+                const arcticDem = new GeoTiffTerrain("ArcticDEM 1 km (EPSG:3413)", {
+                    src: "./data/arcticdem_1km_3413.tif",
+                    geoidSrc: "",
+                    attribution: "ArcticDEM, Polar Geospatial Center"
+                });
+
+                // EOX terrain sample (mapchete pyramid, Web Mercator, {z}/{y}/{x}), linked from
+                // ~/playground/terrain-test/sample-3 into ./data, same origin, no CORS. Mercator only: flat caps.
+                // Heights are 0.1 m steps from -20700 m: h = -20700 + 0.1 * (R * 65536 + G * 256 + B), fitted to
+                // known heights. Water pixels are empty (0, 0, 0), -20700 m, the nodata value, so sea level.
+                const eoxTerrain = new RgbTerrain("EOX terrain (sample-3)", {
+                    url: "http://127.0.0.1:8000/sample-3/{z}/{y}/{x}.png",
+                    encoding: "rgb",
+                    minHeight: -20700,
+                    resolution: 0.1,
+                    heightFactor: 5,
+                    maxNativeZoom: 6,
+                    // Deeper zooms take the zoom 6 heights, maxZoom 6 would drop the terrain past zoom 6
+                    maxZoom: 17,
+                    plainGridSize: 256
+                });
+
+                return {
+                    layers: [
+                        bing,
+                        blueMarble,
+                        osm,
+                        capsOverlay("Blue Marble north cap", false),
+                        capsOverlay("Blue Marble south cap", true),
+                        coastlines,
+                        graticule,
+                        features
+                    ],
+                    // OpenGlobus RGB terrain (XYZ PNG tiles) has pole tiles in the lon/lat cap grid: the main globe reads them
+                    // as they are, the polar globe resamples them into its cap tiles. Mapterhorn is Web Mercator
+                    // only, relief in the band and flat caps on both globes.
+                    terrain: [
+                        new GlobusRgbTerrain(),
+                        eoxTerrain,
+                        rema,
+                        arcticDem,
+                        new MapterhornTerrain(),
+                        new EmptyTerrain({ name: "Empty" }),
+                        geoTiffTerrain
+                    ]
+                };
+            }
+
+            function createGlobe(target, polar) {
+                const { layers, terrain } = createLayers();
+                const globe = new Globe({
+                    target,
+                    name: polar ? "Polar" : "Main",
+                    quadTreeStrategyPrototype: polar ? EarthPolarQuadTreeStrategy : EarthQuadTreeStrategy,
+                    terrain,
+                    layers,
+                    navigation: { mode: "free" }
+                });
+                globe.planet.addControl(new control.LayerSwitcher());
+                globe.planet.addControl(new control.ToggleWireframe());
+                return globe;
+            }
+
+            const main = createGlobe("globusMain", false),
+                polar = createGlobe("globusPolar", true),
+                globes = [main, polar];
+
+            window.globusMain = main;
+            window.globusPolar = polar;
+            window.globus = polar;
+
+            // Linked cameras: the globe under the mouse leads, the other one copies its eye and orientation
+            const link = document.getElementById("link");
+            let leader = polar;
+            document.getElementById("globusMain").addEventListener("pointerenter", () => (leader = main));
+            document.getElementById("globusPolar").addEventListener("pointerenter", () => (leader = polar));
+
+            const syncFrom = (src) => {
+                if (!link.checked || src !== leader) return;
+                const dst = src === main ? polar : main,
+                    a = src.planet.camera,
+                    b = dst.planet.camera;
+                b.set(a.eye, a.eye.add(a.getForward()), a.getUp());
+                b.update();
+            };
+
+            const fly = (lon, lat, h) => {
+                // Linked, the other globe follows the leader
+                for (const g of link.checked ? [leader] : globes) {
+                    g.planet.camera.flyLonLat(new LonLat(lon, lat, h));
+                }
+            };
+            document.getElementById("north").onclick = () => fly(0, 89.9, 3000000);
+            document.getElementById("south").onclick = () => fly(0, -89.9, 3000000);
+            document.getElementById("away").onclick = () => fly(20, 60, 3000000);
+
+            for (const [g, id] of [
+                [main, "infoMain"],
+                [polar, "infoPolar"]
+            ]) {
+                const info = document.getElementById(id);
+                g.planet.renderer.events.on("draw", () => {
+                    syncFrom(g);
+                    const cam = g.planet.camera;
+                    info.textContent =
+                        `lat ${cam._lonLat.lat.toFixed(2)}  heading ${cam.getHeading().toFixed(1)}`;
+                });
+            }
+        </script>
+    </body>
+</html>
