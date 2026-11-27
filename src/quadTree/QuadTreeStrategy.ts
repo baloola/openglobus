@@ -42,6 +42,13 @@ export class QuadTreeStrategy {
 
     public name: string;
     public projection: Proj;
+
+    /**
+     * True when some roots are polar stereographic caps, see EarthPolarQuadTreeStrategy. The vector geometries then
+     * keep the directions of their vertices as on the cube, to draw the cap tiles.
+     * @public
+     */
+    public hasPolarCaps: boolean;
     public readonly planet: Planet;
 
     public disableNeighbors: boolean = false;
@@ -189,6 +196,8 @@ export class QuadTreeStrategy {
 
         this.name = params.name || "";
         this.projection = params.proj || EPSG3857;
+
+        this.hasPolarCaps = false;
         this.planet = params.planet;
         this._quadTreeList = [];
         this._visibleNodes = {};

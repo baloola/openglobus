@@ -386,6 +386,28 @@ class EmptyTerrain {
     }
 
     public loadTerrain(segment: Segment, forceLoading: boolean = false) {}
+
+    /**
+     * Returns true when the terrain can make the heights of the segment grid. A terrain that samples its source
+     * through the segment points, as the procedural ones, makes any grid. The polar caps ask it, see SegmentPolar.
+     * @public
+     * @param {Segment} _segment - Segment.
+     * @returns {boolean} -
+     */
+    public supportsSegment(_segment: Segment): boolean {
+        return true;
+    }
+
+    /**
+     * Returns true when the terrain has its own heights of the Web Mercator middle segment, in other tiles than the cap
+     * ones, so the polar cap heights go over to them at the 85.05 parallel, see terrain/PolarSeamBlend. A terrain that
+     * samples the segment points is the same source on both sides and needs none.
+     * @public
+     * @returns {boolean} -
+     */
+    public blendsPolarSeam(): boolean {
+        return false;
+    }
 }
 
 export { EmptyTerrain };

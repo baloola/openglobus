@@ -12,6 +12,7 @@ import { NOTRENDERING } from "../quadTree/quadTree";
 import { Segment, TILEGROUP_COMMON } from "../segment/Segment";
 import { getGroundHeight } from "./terrainUtils";
 import { LRUCache } from "../utils/LRUCache";
+import { isPolarProj } from "../proj/PolarStereographic";
 // import { QueueArray } from '../QueueArray';
 
 export interface IGlobusTerrainParams extends IEmptyTerrainParams {
@@ -320,6 +321,18 @@ class GlobusTerrain extends EmptyTerrain {
      */
     public setName(name: string) {
         this.name = name;
+    }
+
+    /**
+     * The tiles are fetched by the x, y and zoom of the terrain own grid, a polar cap tile is not one of them.
+     * @public
+     */
+    public override supportsSegment(segment: Segment): boolean {
+        return !isPolarProj(segment._projection);
+    }
+
+    public override blendsPolarSeam(): boolean {
+        return true;
     }
 
     public isReadyToLoad(segment: Segment): boolean {

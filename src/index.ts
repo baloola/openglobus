@@ -17,6 +17,7 @@ export * from "./entity/index";
 export * from "./layer/index";
 export * from "./Globe";
 export { proj4 } from "./proj/proj4";
+export { PolarStereographic, EPSG3413, EPSG3031, isPolarProj } from "./proj/PolarStereographic";
 
 export type { IControlParams } from "./control/Control";
 export type { IMouseState, ITouchState } from "./renderer/RendererEvents";
@@ -95,6 +96,7 @@ import { Loader, type IResponse } from "./utils/Loader";
 import {
     CubeQuadTreeStrategy,
     EarthQuadTreeStrategy,
+    EarthPolarQuadTreeStrategy,
     EquiangularCubeQuadTreeStrategy,
     EquiQuadTreeStrategy,
     QuadTreeStrategy,
@@ -191,6 +193,7 @@ export {
     QuadTreeStrategy,
     EquiQuadTreeStrategy,
     EarthQuadTreeStrategy,
+    EarthPolarQuadTreeStrategy,
     Wgs84QuadTreeStrategy,
     CubeQuadTreeStrategy,
     EquiangularCubeQuadTreeStrategy,

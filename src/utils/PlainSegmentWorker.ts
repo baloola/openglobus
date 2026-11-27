@@ -2,6 +2,9 @@
 import { EPSG4326 } from "../proj/EPSG4326";
 import { equi } from "../proj/equi";
 import { CUBE_FACES, CubeProj, isCubeProj } from "../proj/cube";
+import { isPolarProj } from "../proj/PolarStereographic";
+import { POLAR_CAP_SINK_RING_SLOPE, POLAR_CAP_SINK_SLOPE } from "../segment/SegmentPolar";
+import type { SegmentPolar } from "../segment/SegmentPolar";
 import { BaseWorker } from "./BaseWorker";
 import { Segment } from "../segment/Segment";
 import { Geoid } from "../terrain/Geoid";
@@ -34,8 +37,30 @@ export function createPlainSegmentParams(segment: Segment, id: number): Float64A
     const proj = segment._projection,
         isCube = isCubeProj(proj);
 
-    // 0 is the Web Mercator extent, 1 is the degrees one, 2 is the equiangular cube, 3 is the gnomonic one
+    // 0 is the Web Mercator extent, 1 is the degrees one, 2 is the equiangular cube, 3 is the gnomonic one,
+    // 4 is the polar stereographic one
     let projType = 0.0;
+
+    let extra: number[] = [];
+
+    if (isCube) {
+        extra = CUBE_FACES[segment.tileGroup];
+    } else if (isPolarProj(proj)) {
+        projType = 4.0;
+        // sign, lon0, k, e, the cap radius, the sink slope out of it, the ring width and its slope, see
+        // utils/plainGrid and SegmentPolar.polarCapSink
+        const polar = segment as SegmentPolar;
+        extra = [
+            proj.sign,
+            proj.lon0,
+            proj.k,
+            proj.e,
+            polar._capRadius,
+            POLAR_CAP_SINK_SLOPE,
+            polar.getSinkRing(),
+            POLAR_CAP_SINK_RING_SLOPE
+        ];
+    }
 
     if (isCube) {
         projType = (proj as CubeProj).equiangular ? 2.0 : 3.0;
@@ -70,7 +95,7 @@ export function createPlainSegmentParams(segment: Segment, id: number): Float64A
         segment._relativeCenter.y,
         segment._relativeCenter.z,
 
-        ...(isCube ? CUBE_FACES[segment.tileGroup] : [])
+        ...extra
     ]);
 }
 

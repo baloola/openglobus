@@ -92,6 +92,41 @@ const INV_PI_BY_360 = INV_PI_BY_180 * 2.0;
 const toEquiangularPlane = (position) => Math.tan(HALF_PI * (position - 0.5));
 const toGnomonicPlane = (position) => 2.0 * position - 1.0;
 
+/**
+ * Inverse of the polar stereographic projection, see proj/PolarStereographic, writes degrees to _polarLonLat.
+ */
+const _polarLonLat = [0.0, 0.0];
+function polarInverse(x, y, sign, lon0, k, e) {
+    const rho = Math.sqrt(x * x + y * y);
+
+    if (rho === 0.0) {
+        _polarLonLat[0] = lon0;
+        _polarLonLat[1] = sign * 90.0;
+        return;
+    }
+
+    const t = rho / k,
+        he = e * 0.5;
+
+    let phi = HALF_PI - 2.0 * Math.atan(t);
+    for (let i = 0; i < 8; i++) {
+        const es = e * Math.sin(phi),
+            next = HALF_PI - 2.0 * Math.atan(t * Math.pow((1.0 - es) / (1.0 + es), he));
+        if (Math.abs(next - phi) < 1e-12) {
+            phi = next;
+            break;
+        }
+        phi = next;
+    }
+
+    let lon = lon0 + Math.atan2(x, -sign * y) * INV_PI_BY_180;
+    if (lon > 180.0) lon -= 360.0;
+    else if (lon < -180.0) lon += 360.0;
+
+    _polarLonLat[0] = lon;
+    _polarLonLat[1] = sign * phi * INV_PI_BY_180;
+}
+
 // Longitude terms of the grid columns, the latitude ones are made once per row
 let _lon = new Float64Array(0),
     _cosLon = new Float64Array(0),
@@ -122,8 +157,16 @@ export function createPlainGrid(params, gridSize, outVertices, outNormals) {
     // Mercator extent, its coordinates are converted to degrees
     const isMerc = params[1] === 0.0;
 
+    // Polar stereographic extent in meters, see proj/PolarStereographic and segment/SegmentPolar
+    const isPolar = params[1] === 4.0;
+
+    if (isPolar) {
+        createPolarPlainGrid(params, gridSize, outVertices, outNormals);
+        return;
+    }
+
     // Cube extent, the longitude is the face index and the position on it, see proj/cube
-    const isCube = params[1] >= 2.0,
+    const isCube = params[1] === 2.0 || params[1] === 3.0,
         toCubePlane = params[1] === 2.0 ? toEquiangularPlane : toGnomonicPlane,
         face = params.subarray(17, 26);
 
@@ -211,6 +254,91 @@ export function createPlainGrid(params, gridSize, outVertices, outNormals) {
                 wy = nc * _sinLon[j];
                 wz = (Nb + h) * slt;
             }
+
+            let nx = wx * r2_x,
+                ny = wy * r2_y,
+                nz = wz * r2_z;
+            let l = 1.0 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+
+            outVertices[ind] = wx - rtc_x;
+            outNormals[ind++] = nx * l;
+
+            outVertices[ind] = wy - rtc_y;
+            outNormals[ind++] = ny * l;
+
+            outVertices[ind] = wz - rtc_z;
+            outNormals[ind++] = nz * l;
+        }
+    }
+}
+
+/**
+ * Plain grid of a polar cap segment, see createPlainGrid.
+ */
+function createPolarPlainGrid(params, gridSize, outVertices, outNormals) {
+    const rtc_x = params[14],
+        rtc_y = params[15],
+        rtc_z = params[16];
+
+    const E2 = params[8],
+        A = params[9];
+
+    const r2_x = params[10],
+        r2_y = params[11],
+        r2_z = params[12];
+
+    const heightFactor = params[13];
+
+    const sign = params[17],
+        lon0 = params[18],
+        k = params[19],
+        e = params[20],
+        capRadius = params[21],
+        sinkSlope = params[22],
+        sinkRing = params[23],
+        sinkRingSlope = params[24];
+
+    const xStep = (params[6] - params[4]) / gridSize,
+        yStep = (params[7] - params[5]) / gridSize;
+
+    const x0 = params[4],
+        y0 = params[7];
+
+    const gs = gridSize + 1;
+
+    let ind = 0;
+
+    for (let i = 0; i < gs; i++) {
+        const y = y0 - i * yStep;
+
+        for (let j = 0; j < gs; j++) {
+            const x = x0 + j * xStep,
+                rho = Math.sqrt(x * x + y * y),
+                // Out of the cap circle the surface goes under the middle segment, see polarCapSink in
+                // segment/SegmentPolar
+                d = rho - capRadius,
+                sink =
+                    d <= 0.0
+                        ? 0.0
+                        : d <= sinkRing
+                          ? sinkRingSlope * d
+                          : sinkRingSlope * sinkRing + sinkSlope * (d - sinkRing);
+
+            polarInverse(x, y, sign, lon0, k, e);
+
+            const lon = _polarLonLat[0],
+                lat = _polarLonLat[1],
+                lonrad = RADIANS * lon,
+                latrad = RADIANS * lat,
+                slt = Math.sin(latrad),
+                clt = Math.cos(latrad),
+                N = A / Math.sqrt(1.0 - E2 * slt * slt),
+                h = getHeightMSL(lon, lat) * heightFactor - sink,
+                nc = (N + h) * clt;
+
+            const wx = nc * Math.cos(lonrad),
+                wy = nc * Math.sin(lonrad),
+                wz = (N * (1 - E2) + h) * slt;
 
             let nx = wx * r2_x,
                 ny = wy * r2_y,

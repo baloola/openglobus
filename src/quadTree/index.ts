@@ -1,5 +1,6 @@
 import { CubeQuadTreeStrategy, EquiangularCubeQuadTreeStrategy } from "./cube/CubeQuadTreeStrategy";
 import { EarthQuadTreeStrategy } from "./earth/EarthQuadTreeStrategy";
+import { EarthPolarQuadTreeStrategy } from "./polar/EarthPolarQuadTreeStrategy";
 import { EquiQuadTreeStrategy } from "./equi/EquiQuadTreeStrategy";
 import { EPSG4326QuadTreeStrategy } from "./EPSG4326/EPSG4326QuadTreeStrategy";
 import { QuadTreeStrategy } from "./QuadTreeStrategy";
@@ -10,6 +11,7 @@ const quadTreeStrategyType = {
     cubeEquiangular: EquiangularCubeQuadTreeStrategy,
     epsg4326: EPSG4326QuadTreeStrategy,
     earth: EarthQuadTreeStrategy,
+    earthPolar: EarthPolarQuadTreeStrategy,
     equi: EquiQuadTreeStrategy,
     wgs84: Wgs84QuadTreeStrategy
 };
@@ -20,6 +22,7 @@ export {
     Wgs84QuadTreeStrategy,
     EquiQuadTreeStrategy,
     EarthQuadTreeStrategy,
+    EarthPolarQuadTreeStrategy,
     CubeQuadTreeStrategy,
     EquiangularCubeQuadTreeStrategy
 };
