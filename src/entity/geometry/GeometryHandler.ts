@@ -770,7 +770,9 @@ class GeometryHandler {
 
     public assignHandler(handler: Handler) {
         this._handler = handler;
-        this._isCube = isCubeProj(this._layer._planet!.quadTreeStrategy.projection);
+        // The cube tiles and the polar cap tiles draw the directions of the vertices, see VectorTileCreator
+        const qts = this._layer._planet!.quadTreeStrategy;
+        this._isCube = isCubeProj(qts.projection) || !!qts.hasPolarCaps;
         this.refresh();
         if (handler.isInitialized()) {
             this.update();

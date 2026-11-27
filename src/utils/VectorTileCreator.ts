@@ -1,4 +1,5 @@
 import { doubleToTwoFloats2 } from "../math/doubleToTwoFloats";
+import { RADIANS } from "../math";
 import { Framebuffer } from "../webgl/Framebuffer";
 import { Handler } from "../webgl/Handler";
 import { Material } from "../layer/Material";
@@ -8,6 +9,8 @@ import { NOTRENDERING } from "../quadTree/quadTree";
 import { Vector } from "../layer/Vector";
 import { CUBE_FACES, CubeProj, isCubeProj } from "../proj/cube";
 import type { Segment } from "../segment/Segment";
+import { isPolarProj } from "../proj/PolarStereographic";
+import type { PolarStereographic } from "../proj/PolarStereographic";
 
 //
 //@todo: single pass vector rendering
@@ -64,9 +67,55 @@ const PLANE_PROJ = `uniform vec3 centerHigh;
                     return d * scale * vec2(1.0, -1.0);
                 }`;
 
+// The tile is a square of a polar stereographic cap, see proj/PolarStereographic and segment/SegmentPolar, and the
+// vertices are directions as on the cube. The projection is taken as the difference from the one of the tile center:
+// with z the sine of the latitude, x = q(z) * l1(d) and y = -s * q(z) * l2(d), where q = k / ((1 + s z) g(z)) and
+// l1, l2 are linear, so the difference keeps the float precision on the smallest tiles. g(z1) - g(z0) is taken by
+// the derivative of g at the middle. A vertex on the other side of the planet goes behind, as on the cube.
+const POLAR_PROJ = `uniform vec3 centerHigh;
+                uniform vec3 centerLow;
+                uniform vec4 polarParams;
+                uniform vec4 polarCenter;
+                uniform float l2c;
+                uniform vec2 offset;
+                uniform vec2 scale;
+                vec2 proj(vec3 coordHigh, vec3 coordLow, out float w) {
+                    if (dot(coordHigh, coordHigh) == 0.0) {
+                        w = -1.0;
+                        return vec2(0.0);
+                    }
+                    float s = polarParams.x, k = polarParams.y, e = polarParams.z, cz = polarParams.w;
+                    vec3 dq = (coordHigh - centerHigh) + (coordLow - centerLow);
+                    float sz1 = s * (cz + dq.z);
+                    w = sz1 > -0.5 ? 1.0 : -1.0;
+                    float es1 = e * sz1;
+                    float g1 = pow((1.0 - es1) / (1.0 + es1), 0.5 * e);
+                    float D1 = (1.0 + sz1) * g1;
+                    float szm = s * (cz + 0.5 * dq.z);
+                    float esm = e * szm;
+                    float gm = pow((1.0 - esm) / (1.0 + esm), 0.5 * e);
+                    float dg = -gm * e * e * s / (1.0 - esm * esm) * dq.z;
+                    float dQ = k * (-(1.0 + s * cz) * dg - s * dq.z * g1) / (polarCenter.x * D1);
+                    float q1 = k / D1;
+                    float l1 = dq.y * polarCenter.y - dq.x * polarCenter.z;
+                    float l2 = dq.x * polarCenter.y + dq.y * polarCenter.z;
+                    vec2 dp = vec2(q1 * l1 + dQ * polarCenter.w, -s * (q1 * l2 + dQ * l2c));
+                    return (dp * scale + offset) * vec2(1.0, -1.0);
+                }`;
+
 const EXTENT_UNIFORMS = {
     extentParamsHigh: "vec4",
     extentParamsLow: "vec4"
+};
+
+const POLAR_UNIFORMS = {
+    centerHigh: "vec3",
+    centerLow: "vec3",
+    polarParams: "vec4",
+    polarCenter: "vec4",
+    l2c: "float",
+    offset: "vec2",
+    scale: "vec2"
 };
 
 const PLANE_UNIFORMS = {
@@ -254,6 +303,97 @@ function polygonProgram(name: string, coord: string, proj: string, uniforms: Rec
     });
 }
 
+export interface IPolarTileParams {
+    centerHigh: Float32Array;
+    centerLow: Float32Array;
+    /** Hemisphere sign, k, e and the sine of the latitude of the tile center. */
+    polarParams: Float32Array;
+    /** (1 + s z) g of the tile center, cos and sin of the central meridian, l1 of the tile center. */
+    polarCenter: Float32Array;
+    /** l2 of the tile center. */
+    l2c: number;
+    /** Projection of the tile center from the tile middle, in the tile units. */
+    offset: Float32Array;
+    /** Tile units in a meter. */
+    scale: Float32Array;
+}
+
+const _polar: IPolarTileParams = {
+    centerHigh: new Float32Array(3),
+    centerLow: new Float32Array(3),
+    polarParams: new Float32Array(4),
+    polarCenter: new Float32Array(4),
+    l2c: 0,
+    offset: new Float32Array(2),
+    scale: new Float32Array(2)
+};
+
+/**
+ * Returns the uniforms of the polar program for a polar cap tile, see POLAR_PROJ.
+ * @param {Segment} segment - Polar cap segment.
+ * @param {IPolarTileParams} [out] - Result.
+ * @returns {IPolarTileParams} -
+ */
+export function getPolarTileParams(segment: Segment, out: IPolarTileParams = { ..._polar }): IPolarTileParams {
+    const proj = segment._projection as PolarStereographic,
+        e = segment.getExtent(),
+        mx = (e.southWest.lon + e.northEast.lon) * 0.5,
+        my = (e.southWest.lat + e.northEast.lat) * 0.5,
+        c = segment.getLonLat(mx, my),
+        lon = c.lon * RADIANS,
+        lat = c.lat * RADIANS,
+        cl = Math.cos(lat),
+        dx = cl * Math.cos(lon),
+        dy = cl * Math.sin(lon),
+        dz = Math.sin(lat),
+        s = proj.sign,
+        sinL0 = Math.sin(proj.lon0 * RADIANS),
+        cosL0 = Math.cos(proj.lon0 * RADIANS),
+        es = proj.e * s * dz,
+        g0 = Math.pow((1.0 - es) / (1.0 + es), 0.5 * proj.e),
+        [px, py] = proj.forward(c.lon, c.lat),
+        sx = 2.0 / e.getWidth(),
+        sy = 2.0 / e.getHeight();
+
+    const high = [Math.fround(dx), Math.fround(dy), Math.fround(dz)];
+    out.centerHigh = new Float32Array(high);
+    out.centerLow = new Float32Array([dx - high[0], dy - high[1], dz - high[2]]);
+    out.polarParams = new Float32Array([s, proj.k, proj.e, dz]);
+    out.polarCenter = new Float32Array([(1.0 + s * dz) * g0, cosL0, sinL0, dy * cosL0 - dx * sinL0]);
+    out.l2c = dx * cosL0 + dy * sinL0;
+    out.offset = new Float32Array([(px - mx) * sx, (py - my) * sy]);
+    out.scale = new Float32Array([sx, sy]);
+
+    return out;
+}
+
+/**
+ * The polar program projection on the CPU, in doubles, for the tests. Returns the tile coordinates of the direction,
+ * from -1 to 1, north up.
+ */
+export function polarTileProj(p: IPolarTileParams, d: [number, number, number]): [number, number] {
+    const [s, k, e, cz] = p.polarParams,
+        ch = p.centerHigh,
+        cl = p.centerLow,
+        dq = [d[0] - ch[0] - cl[0], d[1] - ch[1] - cl[1], d[2] - ch[2] - cl[2]],
+        sz1 = s * (cz + dq[2]),
+        es1 = e * sz1,
+        g1 = Math.pow((1.0 - es1) / (1.0 + es1), 0.5 * e),
+        D1 = (1.0 + sz1) * g1,
+        esm = e * s * (cz + 0.5 * dq[2]),
+        gm = Math.pow((1.0 - esm) / (1.0 + esm), 0.5 * e),
+        dg = ((-gm * e * e * s) / (1.0 - esm * esm)) * dq[2],
+        dQ = (k * (-(1.0 + s * cz) * dg - s * dq[2] * g1)) / (p.polarCenter[0] * D1),
+        q1 = k / D1,
+        l1 = dq[1] * p.polarCenter[1] - dq[0] * p.polarCenter[2],
+        l2 = dq[0] * p.polarCenter[1] + dq[1] * p.polarCenter[2];
+
+    return [
+        (q1 * l1 + dQ * p.polarCenter[3]) * p.scale[0] + p.offset[0],
+        -s * (q1 * l2 + dQ * p.l2c) * p.scale[1] + p.offset[1]
+    ];
+}
+
 // The plane of the tile
 const _plane = {
     centerHigh: new Float32Array(3),
@@ -310,6 +450,14 @@ export class VectorTileCreator {
             [
                 "vectorTilePolygonRasterizationPlane",
                 () => polygonProgram("vectorTilePolygonRasterizationPlane", "vec3", PLANE_PROJ, PLANE_UNIFORMS)
+            ],
+            [
+                "vectorTileLineRasterizationPolar",
+                () => lineProgram("vectorTileLineRasterizationPolar", "vec3", POLAR_PROJ, POLAR_UNIFORMS)
+            ],
+            [
+                "vectorTilePolygonRasterizationPolar",
+                () => polygonProgram("vectorTilePolygonRasterizationPolar", "vec3", POLAR_PROJ, POLAR_UNIFORMS)
             ]
         ];
 
@@ -421,10 +569,20 @@ export class VectorTileCreator {
                     extentParamsHigh[2] = 2.0 / extent.getWidth();
                     extentParamsHigh[3] = 2.0 / extent.getHeight();
 
-                    // A cube tile draws the directions of the vertices on its plane
-                    const plane = geomHandler._isCube ? this._getTilePlane(material.segment) : null;
+                    // A cube tile draws the directions of the vertices on its plane, a polar cap tile in its
+                    // polar stereographic square
+                    const plane = geomHandler._isCube ? this._getTilePlane(material.segment) : null,
+                        polar =
+                            geomHandler._isCube && !plane && isPolarProj(material.segment._projection)
+                                ? getPolarTileParams(material.segment, _polar)
+                                : null,
+                        dirs = !!(plane || polar);
 
-                    let sh = plane ? h.programs.vectorTilePolygonRasterizationPlane : hPoly;
+                    let sh = plane
+                        ? h.programs.vectorTilePolygonRasterizationPlane
+                        : polar
+                          ? h.programs.vectorTilePolygonRasterizationPolar
+                          : hPoly;
                     sh.activate();
                     let sha = sh.attributes,
                         shu = sh.uniforms;
@@ -434,15 +592,17 @@ export class VectorTileCreator {
                     //=========================================
                     if (plane) {
                         this._applyTilePlane(gl, shu, plane);
+                    } else if (polar) {
+                        this._applyTilePolar(gl, shu, polar);
                     } else {
                         gl.uniform4fv(shu.extentParamsHigh, extentParamsHigh);
                         gl.uniform4fv(shu.extentParamsLow, extentParamsLow);
                     }
 
-                    const polyHigh = plane
+                    const polyHigh = dirs
                             ? geomHandler._polyDirectionsHighBuffer!
                             : geomHandler._polyVerticesHighBufferMerc!,
-                        polyLow = plane
+                        polyLow = dirs
                             ? geomHandler._polyDirectionsLowBuffer!
                             : geomHandler._polyVerticesLowBufferMerc!;
 
@@ -484,7 +644,11 @@ export class VectorTileCreator {
                     //=========================================
                     f.bindOutputTexture(texture!);
 
-                    sh = plane ? h.programs.vectorTileLineRasterizationPlane : hLine;
+                    sh = plane
+                        ? h.programs.vectorTileLineRasterizationPlane
+                        : polar
+                          ? h.programs.vectorTileLineRasterizationPolar
+                          : hLine;
                     sh.activate();
                     sha = sh.attributes;
                     shu = sh.uniforms;
@@ -493,13 +657,15 @@ export class VectorTileCreator {
 
                     if (plane) {
                         this._applyTilePlane(gl, shu, plane);
+                    } else if (polar) {
+                        this._applyTilePolar(gl, shu, polar);
                     } else {
                         gl.uniform4fv(shu.extentParamsHigh, extentParamsHigh);
                         gl.uniform4fv(shu.extentParamsLow, extentParamsLow);
                     }
 
                     //vertex, a point goes four times, so the previous and the next ones are four vertices away
-                    let mb = plane ? geomHandler._lineDirectionsHighBuffer! : geomHandler._lineVerticesHighBufferMerc!;
+                    let mb = dirs ? geomHandler._lineDirectionsHighBuffer! : geomHandler._lineVerticesHighBufferMerc!;
                     const stride = mb.itemSize * 4;
                     gl.bindBuffer(gl.ARRAY_BUFFER, mb);
 
@@ -507,7 +673,7 @@ export class VectorTileCreator {
                     gl.vertexAttribPointer(sha.currentHigh, mb.itemSize, gl.FLOAT, false, stride, stride * 4);
                     gl.vertexAttribPointer(sha.nextHigh, mb.itemSize, gl.FLOAT, false, stride, stride * 8);
 
-                    mb = plane ? geomHandler._lineDirectionsLowBuffer! : geomHandler._lineVerticesLowBufferMerc!;
+                    mb = dirs ? geomHandler._lineDirectionsLowBuffer! : geomHandler._lineVerticesLowBufferMerc!;
                     gl.bindBuffer(gl.ARRAY_BUFFER, mb);
 
                     gl.vertexAttribPointer(sha.prevLow, mb.itemSize, gl.FLOAT, false, stride, 0);
@@ -655,6 +821,16 @@ export class VectorTileCreator {
         _plane.equiangular = proj.equiangular ? 1 : 0;
 
         return _plane;
+    }
+
+    protected _applyTilePolar(gl: WebGL2RenderingContext, shu: Record<string, any>, polar: IPolarTileParams) {
+        gl.uniform3fv(shu.centerHigh, polar.centerHigh);
+        gl.uniform3fv(shu.centerLow, polar.centerLow);
+        gl.uniform4fv(shu.polarParams, polar.polarParams);
+        gl.uniform4fv(shu.polarCenter, polar.polarCenter);
+        gl.uniform1f(shu.l2c, polar.l2c);
+        gl.uniform2fv(shu.offset, polar.offset);
+        gl.uniform2fv(shu.scale, polar.scale);
     }
 
     protected _applyTilePlane(gl: WebGL2RenderingContext, shu: Record<string, any>, plane: typeof _plane) {

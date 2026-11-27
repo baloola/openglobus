@@ -146,9 +146,9 @@ function expectDirections({ handler, entities }, kept = entities.map((_, i) => i
 }
 
 describe("GeometryHandler directions", () => {
-    test("are made for the cube strategies only", () => {
-        const handlerOf = (projection) => {
-            const handler = new GeometryHandler({ _planet: { quadTreeStrategy: { projection } } });
+    test("are made for the cube strategies and the polar caps only", () => {
+        const handlerOf = (projection, hasPolarCaps) => {
+            const handler = new GeometryHandler({ _planet: { quadTreeStrategy: { projection, hasPolarCaps } } });
             handler.assignHandler({ isInitialized: () => false });
             return handler._isCube;
         };
@@ -156,6 +156,7 @@ describe("GeometryHandler directions", () => {
         expect(handlerOf(cube)).toBe(true);
         expect(handlerOf(cubeEquiangular)).toBe(true);
         expect(handlerOf(EPSG3857)).toBe(false);
+        expect(handlerOf(EPSG3857, true)).toBe(true);
     });
 
     test("are not made without the flag", () => {
