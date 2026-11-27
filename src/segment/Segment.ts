@@ -54,6 +54,13 @@ export const TILEGROUP_SOUTH = 300;
 
 const SKIRT_SIZE = 50000.0;
 
+/**
+ * Meters the wall under the 85.05 edge of the Web Mercator middle segment goes down, when the middle segment meets
+ * polar caps, see Segment._drawPolarSeamWall. It covers the step down to the cap: up to a quarter of a cap grid cell,
+ * where the cap surface slopes from its last vertex in the circle to the sunk one out of it, and the terrain mismatch.
+ */
+export const POLAR_SEAM_WALL_DEPTH = 10000.0;
+
 export function getTileGroupByLat(lat: number, maxLat: number = MAX_LAT): number {
     if (lat > maxLat) {
         return TILEGROUP_NORTH;
@@ -396,6 +403,12 @@ class Segment {
     public skirtVertexPositionBufferHigh: WebGLBufferExt | null;
     public skirtVertexPositionBufferLow: WebGLBufferExt | null;
     public skirtIndexBuffer: WebGLBufferExt | null;
+
+    /** Wall under the middle segment edge on the polar caps seam: positions high, low and the texture coordinates. */
+    protected _seamWallBufferHigh: WebGLBufferExt | null = null;
+    protected _seamWallBufferLow: WebGLBufferExt | null = null;
+    protected _seamWallTexCoordBuffer: WebGLBufferExt | null = null;
+    protected _seamWallVertices: Float64Array | null = null;
 
     public _globalTextureCoordinates: Float32Array;
     public _inTheQueue: boolean;
@@ -1662,6 +1675,102 @@ class Segment {
         this.skirtVertexPositionBufferHigh = null;
         this.skirtVertexPositionBufferLow = null;
         this.skirtIndexBuffer = null;
+
+        this._deleteSeamWallBuffers();
+    }
+
+    protected _deleteSeamWallBuffers() {
+        if (!this._seamWallBufferHigh) return;
+        const gl = this.handler.gl!;
+        gl.deleteBuffer(this._seamWallBufferHigh);
+        gl.deleteBuffer(this._seamWallBufferLow!);
+        gl.deleteBuffer(this._seamWallTexCoordBuffer!);
+        this._seamWallBufferHigh = null;
+        this._seamWallBufferLow = null;
+        this._seamWallTexCoordBuffer = null;
+        this._seamWallVertices = null;
+    }
+
+    /**
+     * Rows of the grid on the 85.05 parallel, 0 the north and gridSize the south one, when the middle segment tile
+     * meets a polar cap of EarthPolarQuadTreeStrategy.
+     */
+    protected _getPolarSeamRows(): number[] {
+        if (this.tileGroup !== TILEGROUP_COMMON || !this.quadTreeStrategy.hasPolarCaps) return [];
+        const rows: number[] = [];
+        if (this.tileY === 0) rows.push(0);
+        if (this.tileY === this.powTileZoom - 1) rows.push(this.gridSize);
+        return rows;
+    }
+
+    protected _ensureSeamWallBuffers(rows: number[]): boolean {
+        const vertices = this.renderVertices;
+        if (!vertices || !(this.gridSize >= 1)) return false;
+        if (
+            this._seamWallBufferHigh &&
+            this._seamWallVertices === vertices &&
+            this._seamWallBufferHigh.numItems === rows.length * (this.gridSize + 1) * 2
+        ) {
+            return true;
+        }
+
+        this._deleteSeamWallBuffers();
+
+        const gs = this.gridSize,
+            gsOne = gs + 1,
+            // A strip per row, a top and a bottom point per vertex
+            count = rows.length * gsOne * 2,
+            high = new Float32Array(count * 3),
+            low = new Float32Array(count * 3),
+            tex = new Uint16Array(count * 2);
+
+        let out = 0,
+            t = 0;
+        for (const i of rows) {
+            const v = Math.round((i / gs) * 0xffff);
+            for (let j = 0; j < gsOne; j++) {
+                out = this._appendSkirtVertexPair(vertices, high, low, i * gsOne + j, out, POLAR_SEAM_WALL_DEPTH);
+                // The wall takes the colors of its edge pixels
+                const u = Math.round((j / gs) * 0xffff);
+                tex[t++] = u;
+                tex[t++] = v;
+                tex[t++] = u;
+                tex[t++] = v;
+            }
+        }
+
+        const h = this.handler;
+        this._seamWallBufferHigh = h.createArrayBuffer(high, 3, count);
+        this._seamWallBufferLow = h.createArrayBuffer(low, 3, count);
+        this._seamWallTexCoordBuffer = h.createArrayBuffer(tex, 2, count);
+        this._seamWallVertices = vertices;
+        return true;
+    }
+
+    /**
+     * The middle segment and the cap vertices don't meet on the 85.05 parallel, the cap surface is under the middle
+     * segment edge there, see SegmentPolar. Skirts are drawn in the depth pass only, so the middle segment edge gets a
+     * wall down in the color pass, with the edge colors: a view under the edge from the cap side sees it, not through
+     * the globe. Both faces are drawn, from the middle segment side the middle segment surface is in front of it.
+     */
+    protected _drawPolarSeamWall(gl: WebGL2RenderingContext, sha: { [id: string]: number }) {
+        const rows = this._getPolarSeamRows();
+        if (!rows.length || !this._ensureSeamWallBuffers(rows)) return;
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this._seamWallBufferHigh!);
+        gl.vertexAttribPointer(sha.aVertexPositionHigh, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this._seamWallBufferLow!);
+        gl.vertexAttribPointer(sha.aVertexPositionLow, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this._seamWallTexCoordBuffer!);
+        gl.vertexAttribPointer(sha.aTextureCoord, 2, gl.UNSIGNED_SHORT, true, 0, 0);
+
+        const culled = gl.isEnabled(gl.CULL_FACE),
+            rowCount = (this.gridSize + 1) * 2;
+        if (culled) gl.disable(gl.CULL_FACE);
+        for (let r = 0; r < rows.length; r++) {
+            gl.drawArrays(gl.TRIANGLE_STRIP, r * rowCount, rowCount);
+        }
+        if (culled) gl.enable(gl.CULL_FACE);
     }
 
     public deleteMaterials() {
@@ -2486,6 +2595,8 @@ class Segment {
 
             gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this._indexBuffer);
             gl.drawElements(p.drawMode, this._indexBuffer!.numItems, this._indexBuffer!.type!, 0);
+
+            this._drawPolarSeamWall(gl, sha);
         }
     }
 
@@ -2635,7 +2746,8 @@ class Segment {
         verticesHigh: Float32Array,
         verticesLow: Float32Array,
         vertexIndex: number,
-        out: number
+        out: number,
+        depth: number = SKIRT_SIZE
     ): number {
         const rcx = this._relativeCenter.x;
         const rcy = this._relativeCenter.y;
@@ -2663,7 +2775,7 @@ class Segment {
         verticesHigh[out] = _tempHigh.z;
         verticesLow[out++] = _tempLow.z;
 
-        _v0.set(x - nx * SKIRT_SIZE, y - ny * SKIRT_SIZE, z - nz * SKIRT_SIZE);
+        _v0.set(x - nx * depth, y - ny * depth, z - nz * depth);
         Vec3.doubleToTwoFloats(_v0, _tempHigh, _tempLow);
 
         verticesHigh[out] = _tempHigh.x;
