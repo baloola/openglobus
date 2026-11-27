@@ -2,10 +2,29 @@ import * as mercator from "../mercator";
 import { Extent } from "../Extent";
 import { LonLat } from "../LonLat";
 import { Segment } from "../segment/Segment";
+import { isPolarProj } from "../proj/PolarStereographic";
 import { XYZ } from "./XYZ";
 import type { IXYZParams } from "./XYZ";
 
+export interface IWMSPolarSource {
+    /** WMS url of the cap, the layer url when it is not set. */
+    url?: string;
+    /** WMS layers of the cap, the layer ones when they are not set. */
+    layers?: string;
+    /** Extra parameters of the cap, the layer ones when they are not set. */
+    extra?: any;
+}
+
 interface IWMSParams extends IXYZParams {
+    /**
+     * Sources of the polar cap tiles of EarthPolarQuadTreeStrategy. The cap tiles are requested in the CRS of their
+     * cap, EPSG:3413 for the north and EPSG:3031 for the south, with the bbox in its meters, so the source has to
+     * serve that CRS. Set a cap to false to leave it empty, the cap tiles are requested from the layer url otherwise.
+     */
+    polar?: {
+        north?: IWMSPolarSource | false;
+        south?: IWMSPolarSource | false;
+    };
     extra?: any;
     layers: string;
     imageWidth?: number;
@@ -73,6 +92,14 @@ class WMS extends XYZ {
 
     protected _version: string;
 
+    /**
+     * Sources of the polar cap tiles, see IWMSParams.polar.
+     * @public
+     */
+    public polar: { north?: IWMSPolarSource | false; south?: IWMSPolarSource | false };
+
+    protected _polarExtra: { north?: string; south?: string };
+
     constructor(name: string | null, options: IWMSParams) {
         super(name, options);
 
@@ -83,6 +110,16 @@ class WMS extends XYZ {
         }
 
         this.layers = options.layers;
+
+        this.polar = options.polar || {};
+
+        this._polarExtra = {};
+        if (this.polar.north && this.polar.north.extra) {
+            this._polarExtra.north = new URLSearchParams(this.polar.north.extra).toString();
+        }
+        if (this.polar.south && this.polar.south.extra) {
+            this._polarExtra.south = new URLSearchParams(this.polar.south.extra).toString();
+        }
 
         /**
          * WMS tile width.
@@ -135,6 +172,9 @@ class WMS extends XYZ {
     }
 
     public override _checkSegment(segment: Segment) {
+        if (isPolarProj(segment._projection)) {
+            return (segment._projection.isNorth ? this.polar.north : this.polar.south) !== false;
+        }
         return true;
     }
 
@@ -143,9 +183,23 @@ class WMS extends XYZ {
     }
 
     protected override _createUrl(segment: Segment): string {
+        let url = this.url,
+            layers = this.layers,
+            extra = this._extra;
+
+        if (isPolarProj(segment._projection)) {
+            const isNorth = segment._projection.isNorth,
+                src = isNorth ? this.polar.north : this.polar.south;
+            if (src) {
+                url = src.url || url;
+                layers = src.layers || layers;
+                extra = (isNorth ? this._polarExtra.north : this._polarExtra.south) ?? extra;
+            }
+        }
+
         return WMS.createRequestUrl(
-            this.url,
-            this.layers,
+            url,
+            layers,
             "image/png",
             this._version,
             "GetMap",
@@ -153,7 +207,7 @@ class WMS extends XYZ {
             this._getBbox(segment.getExtent(), segment._projection.code),
             this.imageWidth,
             this.imageHeight,
-            this._extra
+            extra
         );
     }
 

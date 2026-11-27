@@ -3,6 +3,7 @@ import { BaseTileMaterialLayer } from "./BaseTileMaterialLayer";
 import type { IBaseTileMaterialLayerParams } from "./BaseTileMaterialLayer";
 import { RENDERING } from "../quadTree/quadTree";
 import { Segment } from "../segment/Segment";
+import { isPolarProj } from "../proj/PolarStereographic";
 import { stringTemplate } from "../utils/shared";
 import { Material } from "./Material";
 import type { FetchCache, IResponse } from "../utils/Loader";
@@ -19,6 +20,15 @@ export interface IXYZParams extends IBaseTileMaterialLayerParams {
      * @default "default"
      */
     cache?: FetchCache;
+    /**
+     * Url templates of the polar cap tiles of EarthPolarQuadTreeStrategy, in the cap grids: EPSG:3413 for the
+     * north and EPSG:3031 for the south, the zoom 0 tile is the square around the 85.05 parallel.
+     * The caps are left empty without them.
+     */
+    polarUrl?: {
+        north?: string;
+        south?: string;
+    };
 }
 
 /**
@@ -80,6 +90,12 @@ export class XYZ extends BaseTileMaterialLayer {
 
     protected _cache: FetchCache;
 
+    /**
+     * Url templates of the polar cap tiles, see IXYZParams.polarUrl.
+     * @public
+     */
+    public polarUrl: { north?: string; south?: string } | null;
+
     constructor(name: string | null, options: IXYZParams = {}) {
         super(name, options);
 
@@ -98,6 +114,8 @@ export class XYZ extends BaseTileMaterialLayer {
         this._requestCount = 0;
 
         this._cache = options.cache || "default";
+
+        this.polarUrl = options.polarUrl || null;
     }
 
     /**
@@ -154,6 +172,9 @@ export class XYZ extends BaseTileMaterialLayer {
     }
 
     public _checkSegment(segment: Segment) {
+        if (isPolarProj(segment._projection)) {
+            return !!this._getPolarUrl(segment);
+        }
         return segment._projection.id === this._planet!.quadTreeStrategy.projection.id;
     }
 
@@ -223,8 +244,19 @@ export class XYZ extends BaseTileMaterialLayer {
      * @param {Segment} segment - Creates specific url for current segment.
      * @returns {string} URL string.
      */
+    /**
+     * Returns the url template of the polar cap of the segment, or undefined for a segment out of the caps.
+     * @protected
+     */
+    protected _getPolarUrl(segment: Segment): string | undefined {
+        if (!this.polarUrl || !isPolarProj(segment._projection)) {
+            return undefined;
+        }
+        return segment._projection.isNorth ? this.polarUrl.north : this.polarUrl.south;
+    }
+
     protected _createUrl(segment: Segment): string {
-        return stringTemplate(this.url, {
+        return stringTemplate(this._getPolarUrl(segment) || this.url, {
             s: this._getSubdomain(),
             x: segment.tileX.toString(),
             y: segment.tileY.toString(),
