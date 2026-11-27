@@ -5,6 +5,7 @@
  */
 
 import { proj4 } from "../../proj/proj4";
+import { EPSG3031, EPSG3413 } from "../../proj/PolarStereographic";
 
 const WGS84_A = 6378137.0;
 const WGS84_F = 1.0 / 298.257223563;
@@ -142,6 +143,15 @@ export function getProjectionHelper(
         return {
             project: (p: number[]) => forwardUTM(p[0], p[1], zone, false),
             unproject: (p: number[]) => inverseUTM(p[0], p[1], zone, false)
+        };
+    }
+
+    // Polar stereographic North (NSIDC) and South (Antarctic), see proj/PolarStereographic
+    const polar = crsCode === 3413 ? EPSG3413 : crsCode === 3031 ? EPSG3031 : null;
+    if (polar) {
+        return {
+            project: (p: number[]) => polar.forward(p[0], p[1]),
+            unproject: (p: number[]) => polar.inverse(p[0], p[1])
         };
     }
 
