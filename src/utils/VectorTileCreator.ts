@@ -71,7 +71,12 @@ const PLANE_PROJ = `uniform vec3 centerHigh;
 // vertices are directions as on the cube. The projection is taken as the difference from the one of the tile center:
 // with z the sine of the latitude, x = q(z) * l1(d) and y = -s * q(z) * l2(d), where q = k / ((1 + s z) g(z)) and
 // l1, l2 are linear, so the difference keeps the float precision on the smallest tiles. g(z1) - g(z0) is taken by
-// the derivative of g at the middle. A vertex on the other side of the planet goes behind, as on the cube.
+// the derivative of g at the middle.
+// w is the denominator D1 = (1 + s z) g(z) of the projection, as w is the distance to the plane on the cube: the
+// polar stereographic projection is a central projection from the opposite pole, so D1 > 0 for every vertex but
+// that pole, and a triangle reaching far over the equator is clipped by the tile as it is, its far vertices just
+// go far away. A sign flag here (w = -1 for the far vertices) clipped the triangles across it "through infinity",
+// to their complement, and drew them over the cap.
 const POLAR_PROJ = `uniform vec3 centerHigh;
                 uniform vec3 centerLow;
                 uniform vec4 polarParams;
@@ -87,10 +92,11 @@ const POLAR_PROJ = `uniform vec3 centerHigh;
                     float s = polarParams.x, k = polarParams.y, e = polarParams.z, cz = polarParams.w;
                     vec3 dq = (coordHigh - centerHigh) + (coordLow - centerLow);
                     float sz1 = s * (cz + dq.z);
-                    w = sz1 > -0.5 ? 1.0 : -1.0;
                     float es1 = e * sz1;
                     float g1 = pow((1.0 - es1) / (1.0 + es1), 0.5 * e);
-                    float D1 = (1.0 + sz1) * g1;
+                    // Zero only at the opposite pole, kept above it so its vertex stays finite
+                    float D1 = max((1.0 + sz1) * g1, 1e-6);
+                    w = D1;
                     float szm = s * (cz + 0.5 * dq.z);
                     float esm = e * szm;
                     float gm = pow((1.0 - esm) / (1.0 + esm), 0.5 * e);
