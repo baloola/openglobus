@@ -307,6 +307,21 @@
                     attribution: "NASA GIBS"
                 });
 
+                // Natural Earth I from the Arctic Portal GeoServer. It reprojects to any CRS it lists, so the band
+                // (EPSG:3857) and both caps (EPSG:3413, EPSG:3031) come from the same endpoint, no polar sources needed.
+                const neDrape = new layer.WMS("Natural Earth (Arctic Portal)", {
+                    isBaseLayer: true,
+                    visibility: false,
+                    url: "https://geoserver.arcticportal.org/geoserver/ows",
+                    layers: "basemap:NE_Drape",
+                    version: "1.1.1",
+                    imageWidth: 256,
+                    imageHeight: 256,
+                    // Its JPEG output is broken, PNG works
+                    extra: { format: "image/png" },
+                    attribution: "Natural Earth, Arctic Portal"
+                });
+
                 // Bing aerial, keyless tile endpoint, Web Mercator only: nothing above 85.05° on either globe
                 const bing = new Bing("Bing aerial");
 
@@ -393,6 +408,7 @@
                     layers: [
                         bing,
                         blueMarble,
+                        neDrape,
                         osm,
                         capsOverlay("Blue Marble north cap", false),
                         capsOverlay("Blue Marble south cap", true),
